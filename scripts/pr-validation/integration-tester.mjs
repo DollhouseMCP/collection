@@ -99,6 +99,8 @@ const TEST_SUITE = {
  * Integration tester class
  */
 class IntegrationTester {
+  #elementsReady;
+
   constructor() {
     this.results = {
       files: {},
@@ -119,9 +121,13 @@ class IntegrationTester {
       }
     };
 
-    // Load existing collection for reference checks
     this.existingElements = new Map();
-    this.elementsReady = this.loadExistingElements();
+  }
+
+  get elementsReady() {
+    // Share the first scan even when multiple ID checks start together.
+    this.#elementsReady ??= this.loadExistingElements();
+    return this.#elementsReady;
   }
 
   /**

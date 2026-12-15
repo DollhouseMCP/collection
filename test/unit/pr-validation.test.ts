@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import matter from 'gray-matter';
 
@@ -7,6 +7,16 @@ const { hasActivationExample, linkDestinations, templateVariables } = await impo
   hasActivationExample(metadata: unknown, body: string): boolean;
   linkDestinations(body: string): string[];
   templateVariables(body: string): string[];
+};
+
+interface Tester {
+  loadExistingElements(): Promise<void>;
+  test_COLLECTION_INTEGRATION_uniqueIdUnique(file: {path: string; metadata: unknown}): Promise<{passed: boolean}>;
+}
+
+const testerPath = '../../scripts/pr-validation/integration-tester.mjs';
+const { IntegrationTester } = await import(testerPath) as {
+  IntegrationTester: { new (): Tester; prototype: Tester };
 };
 
 describe('Dollhouse activation examples', () => {
@@ -57,13 +67,20 @@ describe('Collection PR checks', () => {
     expect(templateVariables('{first} {{second}} {} {unfinished')).toEqual(['{first}', '{{second}}']);
   });
 
+  it('defers the collection scan until needed and shares it across concurrent and later checks', async () => {
+    const load = jest.spyOn(IntegrationTester.prototype, 'loadExistingElements').mockResolvedValue(undefined);
+    const tester = new IntegrationTester();
+    expect(load).not.toHaveBeenCalled();
+
+    const check = () => tester.test_COLLECTION_INTEGRATION_uniqueIdUnique({
+      path: 'new.md', metadata: { unique_id: 'new' }
+    });
+    await Promise.all([check(), check()]);
+    await check();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
   it('waits for existing IDs and distinguishes the original path from a copy', async () => {
-    const testerPath = '../../scripts/pr-validation/integration-tester.mjs';
-    const { IntegrationTester } = await import(testerPath) as {
-      IntegrationTester: new () => {
-        test_COLLECTION_INTEGRATION_uniqueIdUnique(file: {path: string; metadata: unknown}): Promise<{passed: boolean}>;
-      };
-    };
     const tester = new IntegrationTester();
     const path = 'library/skills/research-to-elements.md';
     const { data: metadata } = matter(readFileSync(path, 'utf8'));
