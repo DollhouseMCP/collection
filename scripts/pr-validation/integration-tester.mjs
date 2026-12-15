@@ -21,6 +21,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import matter from 'gray-matter';
 import { glob } from 'glob';
+import { hasActivationExample } from './activation-example.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -819,7 +820,7 @@ class IntegrationTester {
       '```'               // Code blocks (often used for examples)
     ];
 
-    const hasExamples = examplePatterns.some(pattern =>
+    const hasExamples = hasActivationExample(fileResult.metadata, contentBody) || examplePatterns.some(pattern =>
       pattern === '```' ? contentBody.includes(pattern) : contentLower.includes(pattern)
     );
 

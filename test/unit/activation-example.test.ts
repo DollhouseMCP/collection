@@ -1,0 +1,44 @@
+import { describe, expect, it } from '@jest/globals';
+
+const modulePath = '../../scripts/pr-validation/activation-example.mjs';
+const { hasActivationExample } = await import(modulePath) as {
+  hasActivationExample(metadata: unknown, body: string): boolean;
+};
+
+describe('Dollhouse activation examples', () => {
+  const skill = { format_version: 'v2', type: 'skill', name: 'research' };
+  const ensemble = {
+    format_version: 'v2', type: 'ensemble', name: 'studio',
+    elements: [{ element_type: 'skill', element_name: 'research' }]
+  };
+
+  it('recognizes a quoted request to activate the documented element', () => {
+    expect(hasActivationExample(skill, 'Ask “Activate the research Dollhouse skill” to begin.')).toBe(true);
+  });
+
+  it('recognizes an activation prompt in a list of requests', () => {
+    expect(hasActivationExample(ensemble, '- `Activate the studio Dollhouse ensemble`')).toBe(true);
+  });
+
+  it('recognizes instructions for a declared member by name and type', () => {
+    const prompt = 'Immediately read or activate the `research` Dollhouse skill directly.';
+    expect(hasActivationExample(ensemble, prompt)).toBe(true);
+    expect(hasActivationExample({ ...ensemble, elements: [] }, prompt)).toBe(false);
+  });
+
+  it.each([
+    'Activate the research Dollhouse persona.',
+    'Activate the research-notes Dollhouse skill.',
+    'Do not activate the research Dollhouse skill.',
+    'Activate the skill.',
+    'This ensemble includes the research Dollhouse skill.'
+  ])('rejects a mismatched or missing command: %s', body => {
+    expect(hasActivationExample(ensemble, body)).toBe(false);
+  });
+
+  it('does not infer examples for other formats or missing metadata', () => {
+    const prompt = 'Activate the research Dollhouse skill.';
+    expect(hasActivationExample({ ...skill, format_version: 'v1' }, prompt)).toBe(false);
+    expect(hasActivationExample(null, prompt)).toBe(false);
+  });
+});

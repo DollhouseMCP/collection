@@ -19,6 +19,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import matter from 'gray-matter';
+import { hasActivationExample } from './activation-example.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -210,7 +211,8 @@ class QualityAnalyzer {
     const isTemplate = metadata?.type === 'template';
     const hasTemplatePlaceholders = contentBody && /\{\{[^}]{1,500}\}\}/.test(contentBody);
 
-    if ((isTemplate && hasTemplatePlaceholders) ||
+    const activationExample = hasActivationExample(metadata, contentBody);
+    if (activationExample || (isTemplate && hasTemplatePlaceholders) ||
         (contentBody && (contentBody.includes('## Example') || contentBody.includes('## Usage') || contentBody.includes('```')))) {
       assessment.details.hasExamples = { score: 8, maxScore: 8 };
       assessment.score += 8;
@@ -224,7 +226,7 @@ class QualityAnalyzer {
     const hasVariableDescriptions = isTemplate && Array.isArray(metadata?.variables) &&
       metadata.variables.some(v => typeof v === 'object' && v.description);
 
-    if (hasVariableDescriptions ||
+    if (activationExample || hasVariableDescriptions ||
         (contentBody && (contentBody.includes('how to') || contentBody.includes('usage') || contentBody.includes('instructions')))) {
       assessment.details.hasUsageInstructions = { score: 7, maxScore: 7 };
       assessment.score += 7;
