@@ -21,7 +21,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import matter from 'gray-matter';
 import { glob } from 'glob';
-import { hasActivationExample } from './activation-example.mjs';
+import { hasActivationExample, linkDestinations, templateVariables } from './markdown.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -121,7 +121,7 @@ class IntegrationTester {
 
     // Load existing collection for reference checks
     this.existingElements = new Map();
-    this.loadExistingElements();
+    this.elementsReady = this.loadExistingElements();
   }
 
   /**
@@ -143,10 +143,9 @@ class IntegrationTester {
             const content = fs.readFileSync(file, 'utf8');
             const parsed = matter(content);
             if (parsed.data.unique_id) {
-              this.existingElements.set(parsed.data.unique_id, {
-                path: file,
-                metadata: parsed.data
-              });
+              const paths = this.existingElements.get(parsed.data.unique_id) ?? [];
+              paths.push(file);
+              this.existingElements.set(parsed.data.unique_id, paths);
             }
           } catch {
             // Skip files that can't be parsed
@@ -551,13 +550,15 @@ class IntegrationTester {
       return { passed: false, message: 'No unique_id to check', severity: 'high' };
     }
 
-    const existingElement = this.existingElements.get(metadata.unique_id);
-    if (existingElement && existingElement.path !== fileResult.path) {
+    await this.elementsReady;
+    const currentPath = path.resolve(fileResult.path);
+    const conflictingPath = this.existingElements.get(metadata.unique_id)?.find(file => file !== currentPath);
+    if (conflictingPath) {
       return {
         passed: false,
-        message: `unique_id "${metadata.unique_id}" already exists in ${existingElement.path}`,
+        message: `unique_id "${metadata.unique_id}" already exists in ${conflictingPath}`,
         severity: 'critical',
-        details: { conflictingPath: existingElement.path }
+        details: { conflictingPath }
       };
     }
 
@@ -650,9 +651,9 @@ class IntegrationTester {
     const isTemplate = fileResult.metadata?.type === 'template';
 
     // Check for template variables like {{variable}} or {variable}
-    const templateVars = contentBody.match(/\{\{?([^}]+)\}?\}/g);
+    const templateVars = templateVariables(contentBody);
 
-    if (!templateVars) {
+    if (templateVars.length === 0) {
       return { passed: true, message: 'No template variables found' };
     }
 
@@ -712,20 +713,15 @@ class IntegrationTester {
     const contentBody = fileResult.contentBody;
     if (!contentBody) return { passed: true, message: 'No content to check', skipped: true };
 
-    const links = contentBody.match(/\[([^\]]+)\]\(([^)]+)\)/g);
+    const links = linkDestinations(contentBody);
     
-    if (!links) {
+    if (links.length === 0) {
       return { passed: true, message: 'No links found' };
     }
 
     const issues = [];
     
-    for (const link of links) {
-      const urlMatch = link.match(/\(([^)]+)\)/);
-      if (!urlMatch) continue;
-      
-      const url = urlMatch[1];
-      
+    for (const url of links) {
       // Check for obviously invalid URLs
       if (url.includes('javascript:') || url.includes('data:') || url.includes('<script')) {
         issues.push(`Potentially malicious link: ${url}`);

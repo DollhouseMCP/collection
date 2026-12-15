@@ -1,8 +1,12 @@
 import { describe, expect, it } from '@jest/globals';
+import { readFileSync } from 'node:fs';
+import matter from 'gray-matter';
 
-const modulePath = '../../scripts/pr-validation/activation-example.mjs';
-const { hasActivationExample } = await import(modulePath) as {
+const modulePath = '../../scripts/pr-validation/markdown.mjs';
+const { hasActivationExample, linkDestinations, templateVariables } = await import(modulePath) as {
   hasActivationExample(metadata: unknown, body: string): boolean;
+  linkDestinations(body: string): string[];
+  templateVariables(body: string): string[];
 };
 
 describe('Dollhouse activation examples', () => {
@@ -40,5 +44,31 @@ describe('Dollhouse activation examples', () => {
     const prompt = 'Activate the research Dollhouse skill.';
     expect(hasActivationExample({ ...skill, format_version: 'v1' }, prompt)).toBe(false);
     expect(hasActivationExample(null, prompt)).toBe(false);
+  });
+});
+
+describe('Collection PR checks', () => {
+  it('extracts link destinations independently of parentheses in labels', () => {
+    expect(linkDestinations('[guide (v2)](./guide.md) [anchors](#start)')).toEqual(['./guide.md', '#start']);
+    expect(linkDestinations('[empty]() [unclosed](')).toEqual([]);
+  });
+
+  it('keeps single and double braces on complete template variables', () => {
+    expect(templateVariables('{first} {{second}} {} {unfinished')).toEqual(['{first}', '{{second}}']);
+  });
+
+  it('waits for existing IDs and distinguishes the original path from a copy', async () => {
+    const testerPath = '../../scripts/pr-validation/integration-tester.mjs';
+    const { IntegrationTester } = await import(testerPath) as {
+      IntegrationTester: new () => {
+        test_COLLECTION_INTEGRATION_uniqueIdUnique(file: {path: string; metadata: unknown}): Promise<{passed: boolean}>;
+      };
+    };
+    const tester = new IntegrationTester();
+    const path = 'library/skills/research-to-elements.md';
+    const { data: metadata } = matter(readFileSync(path, 'utf8'));
+    const check = (file: string) => tester.test_COLLECTION_INTEGRATION_uniqueIdUnique({ path: file, metadata });
+    expect((await check('copy.md')).passed).toBe(false);
+    expect((await check(path)).passed).toBe(true);
   });
 });
