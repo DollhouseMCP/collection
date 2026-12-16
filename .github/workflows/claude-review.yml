@@ -84,7 +84,7 @@ jobs:
             });
             
             // Set the PR data in the context for later steps
-            core.exportVariable('PR_NUMBER', pr_number);
+            core.exportVariable('PR_NUMBER', pr.number);
             console.log(`Manual review triggered for PR #${pr_number}`);
             
             // For manual triggers, we need to checkout the PR branch
@@ -101,10 +101,12 @@ jobs:
 
       - name: Run Claude Code Review
         id: claude-review
-        uses: anthropics/claude-code-action@beta
+        uses: anthropics/claude-code-action@28f83620103c48a57093dcc2837eec89e036bb9f # v0.0.63
         continue-on-error: true
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Claude Code 1.0.88 resolves the sonnet alias to a retired model.
+          model: "claude-sonnet-4-6"
 
           # Direct prompt for automated review (no @claude mention needed)
           direct_prompt: |
@@ -132,10 +134,12 @@ jobs:
             Be constructive and helpful. Consider this is a collection platform for AI content.
 
       - name: Create PR Review
-        if: steps.claude-review.outcome == 'success'
+        # Workflow validation can skip Claude without failing the action.
+        if: steps.claude-review.outcome == 'success' && steps.claude-review.outputs.execution_file != ''
         uses: actions/github-script@v7
         with:
           script: |
+            const prNumber = context.payload.pull_request?.number ?? Number(process.env.PR_NUMBER);
             // Wait a moment to ensure Claude's comments are posted
             await new Promise(resolve => setTimeout(resolve, 3000));
             
@@ -143,7 +147,7 @@ jobs:
             const comments = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: context.payload.pull_request.number,
+              issue_number: prNumber,
               per_page: 100
             });
             
@@ -199,7 +203,7 @@ jobs:
               await github.rest.pulls.createReview({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                pull_number: context.payload.pull_request.number,
+                pull_number: prNumber,
                 body: reviewBody,
                 event: reviewEvent
               });
@@ -214,7 +218,7 @@ jobs:
               
               // Fallback to comment if review creation fails
               await github.rest.issues.createComment({
-                issue_number: context.payload.pull_request.number,
+                issue_number: prNumber,
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 body: '⚠️ **Claude Review Status**\n\nClaude completed the review but could not create a formal PR review. ' +
@@ -224,14 +228,15 @@ jobs:
               });
             }
 
-      - name: Handle Claude API Failure
-        if: steps.claude-review.outcome == 'failure'
+      - name: Report incomplete Claude review
+        if: steps.claude-review.outcome == 'failure' || steps.claude-review.outputs.execution_file == ''
         uses: actions/github-script@v7
         with:
           script: |
-            github.rest.issues.createComment({
-              issue_number: context.payload.pull_request.number,
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            await github.rest.issues.createComment({
+              issue_number: context.payload.pull_request?.number ?? Number(process.env.PR_NUMBER),
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: '🤖 **Claude Code Review temporarily unavailable**\n\nThe Claude API appears to be experiencing issues. The automated review could not be completed. Please try again later or request manual review if needed.'
+              body: `🤖 Claude review did not complete. [View the workflow logs](${runUrl}) for details.`
             });
