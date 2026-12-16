@@ -19,6 +19,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import matter from 'gray-matter';
+import { hasActivationExample, linkDestinations } from './markdown.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -90,6 +91,8 @@ const QUALITY_METRICS = {
  * Quality analyzer class
  */
 class QualityAnalyzer {
+  passingScore = 70;
+
   constructor() {
     this.results = {
       files: {},
@@ -103,8 +106,6 @@ class QualityAnalyzer {
       },
       timestamp: new Date().toISOString()
     };
-    
-    this.passingScore = 70; // Minimum score to pass
   }
 
   /**
@@ -210,7 +211,8 @@ class QualityAnalyzer {
     const isTemplate = metadata?.type === 'template';
     const hasTemplatePlaceholders = contentBody && /\{\{[^}]{1,500}\}\}/.test(contentBody);
 
-    if ((isTemplate && hasTemplatePlaceholders) ||
+    const activationExample = hasActivationExample(metadata, contentBody);
+    if (activationExample || (isTemplate && hasTemplatePlaceholders) ||
         (contentBody && (contentBody.includes('## Example') || contentBody.includes('## Usage') || contentBody.includes('```')))) {
       assessment.details.hasExamples = { score: 8, maxScore: 8 };
       assessment.score += 8;
@@ -224,7 +226,7 @@ class QualityAnalyzer {
     const hasVariableDescriptions = isTemplate && Array.isArray(metadata?.variables) &&
       metadata.variables.some(v => typeof v === 'object' && v.description);
 
-    if (hasVariableDescriptions ||
+    if (activationExample || hasVariableDescriptions ||
         (contentBody && (contentBody.includes('how to') || contentBody.includes('usage') || contentBody.includes('instructions')))) {
       assessment.details.hasUsageInstructions = { score: 7, maxScore: 7 };
       assessment.score += 7;
@@ -359,7 +361,7 @@ class QualityAnalyzer {
     }
 
     // Check for proper headings
-    const headings = contentBody.match(/^#+\s+.+$/gm);
+    const headings = contentBody.match(/^#{1,6}[ \t]+\S/gm);
     if (headings && headings.length >= 2) {
       assessment.details.properHeadings = { score: 5, maxScore: 5 };
       assessment.score += 5;
@@ -404,10 +406,9 @@ class QualityAnalyzer {
     }
 
     // Check for valid links (basic validation)
-    const links = contentBody.match(/\[([^\]]+)\]\(([^)]+)\)/g);
-    if (links) {
-      const validLinks = links.filter(link => {
-        const url = link.match(/\(([^)]+)\)/)[1];
+    const links = linkDestinations(contentBody);
+    if (links.length > 0) {
+      const validLinks = links.filter(url => {
         return url.startsWith('http') || url.startsWith('/') || url.startsWith('#');
       });
       
@@ -654,12 +655,11 @@ class QualityAnalyzer {
 
   _detectDuplicateHeadings(lines, fileResult) {
     const headingCounts = {};
-    const headingRegex = /^(#{1,6})\s+(.*\S)/;
+    const headingRegex = /^#{1,6}[ \t]+\S/;
 
     for (const line of lines) {
-      const match = line.match(headingRegex);
-      if (match) {
-        const normalized = match[0].trim().toLowerCase();
+      if (headingRegex.test(line)) {
+        const normalized = line.trimEnd().toLowerCase();
         headingCounts[normalized] = (headingCounts[normalized] || 0) + 1;
       }
     }
